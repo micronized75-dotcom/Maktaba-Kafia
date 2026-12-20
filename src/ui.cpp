@@ -66,6 +66,56 @@ static void DrawWrappedSmartText(int x, int y, int maxW, int scale, D3DCOLOR col
     }
 }
 
+static std::string g_cachedBmpName = "";
+static int g_cachedBmpW = 0, g_cachedBmpH = 0;
+static unsigned int* g_cachedBmpPixels = NULL;
+
+static void DrawWikiBmp(int dstX, int dstY, const std::string& imgName) {
+    if (imgName.empty()) return;
+    if (g_cachedBmpName != imgName) {
+        if (g_cachedBmpPixels) { free(g_cachedBmpPixels); g_cachedBmpPixels = NULL; }
+        g_cachedBmpName = imgName; g_cachedBmpW = 0; g_cachedBmpH = 0;
+        char path[256]; sprintf_s(path, "game:\\Wiki\\Images\\%s", imgName.c_str());
+        FILE* f = NULL;
+        if (fopen_s(&f, path, "rb") == 0 && f) {
+            unsigned char hdr[54];
+            if (fread(hdr, 1, 54, f) == 54 && hdr[0] == 'B' && hdr[1] == 'M') {
+                int w = *(int*)&hdr[18], h = *(int*)&hdr[22], bpp = *(short*)&hdr[28];
+                if (w > 0 && w <= 480 && h > 0 && h <= 360 && bpp == 24) {
+                    int rowPad = (w * 3 + 3) & ~3;
+                    unsigned char* raw = (unsigned char*)malloc(rowPad * h);
+                    g_cachedBmpPixels = (unsigned int*)malloc(w * h * sizeof(unsigned int));
+                    if (raw && g_cachedBmpPixels) {
+                        fseek(f, *(int*)&hdr[10], SEEK_SET);
+                        fread(raw, 1, rowPad * h, f);
+                        for (int y = 0; y < h; ++y) {
+                            unsigned char* src = raw + (h - 1 - y) * rowPad;
+                            for (int x = 0; x < w; ++x)
+                                g_cachedBmpPixels[y * w + x] = D3DCOLOR_XRGB(src[x*3+2], src[x*3+1], src[x*3]);
+                        }
+                        g_cachedBmpW = w; g_cachedBmpH = h;
+                    }
+                    if (raw) free(raw);
+                }
+            }
+            fclose(f);
+        }
+    }
+    if (!g_cachedBmpPixels || g_cachedBmpW <= 0 || g_cachedBmpH <= 0) return;
+    FillRect(dstX - 4, dstY - 4, dstX + g_cachedBmpW + 4, dstY + g_cachedBmpH + 4, D3DCOLOR_XRGB(212, 175, 55));
+    for (int y = 0; y < g_cachedBmpH; ++y) {
+        int x = 0;
+        while (x < g_cachedBmpW) {
+            unsigned int col = g_cachedBmpPixels[y * g_cachedBmpW + x];
+            int run = 1;
+            while (x + run < g_cachedBmpW && g_cachedBmpPixels[y * g_cachedBmpW + x + run] == col) run++;
+            D3DRECT r = { dstX + x, dstY + y, dstX + x + run, dstY + y + 1 };
+            g_pd3dDevice->Clear(1, &r, D3DCLEAR_TARGET, col, 1.0f, 0);
+            x += run;
+        }
+    }
+}
+
 static void RefreshTabContent() {
     g_readingFull = false; g_scienceLevel = 0;
     if (g_activeTab == TAB_SEARCH) { g_searchResults = SearchMaktaba(g_searchQuery, g_searchFilterCat, g_didYouMean); g_searchCursor = 0; }
@@ -222,8 +272,10 @@ void RenderUI() {
             DrawWrappedSmartText(56, 294, 468, 2, cWhite, cur.fullText, 13);
         }
         FillRect(556, 212, 1240, 650, cDark); DrawBoxBorder(556, 212, 1240, 650, 2, cGold);
-        for (size_t i = 0; i < g_searchResults.size() && i < 6; ++i) {
-            int ry = 228 + (int)i * 68; bool isSel = ((int)i == g_searchCursor);
+        int sStart = (g_searchCursor >= 6) ? (g_searchCursor - 5) : 0;
+        for (int row = 0; row < 6 && (sStart + row) < (int)g_searchResults.size(); ++row) {
+            size_t i = (size_t)(sStart + row);
+            int ry = 228 + row * 68; bool isSel = ((int)i == g_searchCursor);
             FillRect(570, ry, 1226, ry + 58, isSel ? cSel : cPanel); if (isSel) DrawBoxBorder(570, ry, 1226, ry + 58, 2, cGoldB);
             DrawSmartText(584, ry + 8, 628, 2, isSel ? cGoldB : cWhite, g_searchResults[i].bookTitle);
             DrawSmartText(584, ry + 32, 628, 2, cCream, g_searchResults[i].reference);
@@ -255,8 +307,10 @@ void RenderUI() {
             }
         } else if (g_scienceLevel == 1) {
             DrawSmartText(60, 122, 1150, 2, cGoldB, g_scholarsList[g_scholarCursor].scholarName);
-            for (size_t i = 0; i < g_listItems.size() && i < 8; ++i) {
-                int iy = 160 + (int)i * 58; bool sel = ((int)i == g_listCursor);
+            int lStart = (g_listCursor >= 8) ? (g_listCursor - 7) : 0;
+            for (int row = 0; row < 8 && (lStart + row) < (int)g_listItems.size(); ++row) {
+                size_t i = (size_t)(lStart + row);
+                int iy = 160 + row * 58; bool sel = ((int)i == g_listCursor);
                 FillRect(56, iy, 1224, iy + 50, sel ? cSel : cPanel); if (sel) DrawBoxBorder(56, iy, 1224, iy + 50, 2, cGoldB);
                 DrawSmartText(72, iy + 8, 1136, 2, sel ? cGoldB : cWhite, g_listItems[i].bookTitle);
                 DrawSmartText(72, iy + 28, 1136, 2, cCream, g_listItems[i].reference);
@@ -270,16 +324,21 @@ void RenderUI() {
         FillRect(40, 108, 1240, 650, cDark); DrawBoxBorder(40, 108, 1240, 650, 2, cGold);
         DrawSmartText(60, 122, 1150, 2, cGoldB, tabAr[g_activeTab]);
         if (!g_readingFull) {
-            for (size_t i = 0; i < g_listItems.size() && i < 8; ++i) {
-                int iy = 160 + (int)i * 58; bool sel = ((int)i == g_listCursor);
+            int lStart = (g_listCursor >= 8) ? (g_listCursor - 7) : 0;
+            for (int row = 0; row < 8 && (lStart + row) < (int)g_listItems.size(); ++row) {
+                size_t i = (size_t)(lStart + row);
+                int iy = 160 + row * 58; bool sel = ((int)i == g_listCursor);
                 FillRect(56, iy, 1224, iy + 50, sel ? cSel : cPanel); if (sel) DrawBoxBorder(56, iy, 1224, iy + 50, 2, cGoldB);
                 DrawSmartText(72, iy + 8, 1136, 2, sel ? cGoldB : cWhite, g_listItems[i].bookTitle);
                 DrawSmartText(72, iy + 28, 1136, 2, cCream, g_listItems[i].reference);
             }
         } else {
             FillRect(56, 160, 1224, 632, cPanel); DrawBoxBorder(56, 160, 1224, 632, 2, cGoldB);
+            bool hasImg = !g_currentBookHit.imageFile.empty();
+            int textX = hasImg ? 420 : 76, textW = hasImg ? 780 : 1120;
+            if (hasImg) DrawWikiBmp(78, 246, g_currentBookHit.imageFile);
             DrawSmartText(76, 176, 1120, 2, cGoldB, g_currentBookHit.bookTitle); DrawSmartText(76, 204, 1120, 2, cGold, g_currentBookHit.reference);
-            DrawWrappedSmartText(76, 246, 1120, 2, cWhite, g_currentBookHit.fullText, 15);
+            DrawWrappedSmartText(textX, 246, textW, 2, cWhite, g_currentBookHit.fullText, 15);
         }
     } else if (g_activeTab == TAB_NOTES) {
         FillRect(40, 108, 1240, 650, cDark); DrawBoxBorder(40, 108, 1240, 650, 2, cGoldB);

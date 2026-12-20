@@ -46,6 +46,7 @@ static int EditDistance(const std::string& a, const std::string& b) {
 }
 
 static void IndexWordsForSpellcheck(const std::string& text) {
+    if (g_spellDict.size() >= 1500) return;
     std::string word;
     for (size_t i = 0; i <= text.size(); ++i) {
         if (i == text.size() || text[i] == ' ' || text[i] == '|' || text[i] == ':' || text[i] == '.' || text[i] == ',') {
@@ -76,6 +77,56 @@ static void AddBookToScholar(const std::string& scholarName, const std::string& 
     ScholarEntry se = { scholarName, specialty };
     se.books.push_back(book);
     g_scholars.push_back(se);
+}
+
+static void LoadUniversalArchive(const char* idxPath) {
+    FILE* f = NULL;
+    if (fopen_s(&f, idxPath, "rb") != 0 || !f) return;
+    char line[1024];
+    while (fgets(line, sizeof(line), f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (strlen(line) < 5 || line[0] == '#') continue;
+        std::string s(line);
+        size_t p1 = s.find('|');
+        size_t p2 = (p1 != std::string::npos) ? s.find('|', p1 + 1) : std::string::npos;
+        size_t p3 = (p2 != std::string::npos) ? s.find('|', p2 + 1) : std::string::npos;
+        size_t p4 = (p3 != std::string::npos) ? s.find('|', p3 + 1) : std::string::npos;
+        size_t p5 = (p4 != std::string::npos) ? s.find('|', p4 + 1) : std::string::npos;
+        if (p1 != std::string::npos && p2 != std::string::npos && p3 != std::string::npos && p4 != std::string::npos && p5 != std::string::npos) {
+            SearchHit h;
+            h.category = atoi(s.substr(0, p1).c_str());
+            h.bookTitle = s.substr(p1 + 1, p2 - p1 - 1);
+            h.reference = s.substr(p2 + 1, p3 - p2 - 1);
+            h.imageFile = s.substr(p3 + 1, p4 - p3 - 1);
+            h.fileOffset = atol(s.substr(p4 + 1, p5 - p4 - 1).c_str());
+            h.fileLength = atoi(s.substr(p5 + 1).c_str());
+            h.fullText = "";
+            h.snippet = h.reference;
+            g_corpus.push_back(h);
+            if (h.category == CAT_SCIENCES) {
+                bool foundS = false;
+                for (size_t k = 0; k < g_scholars.size(); ++k) {
+                    if (g_scholars[k].scholarName == h.bookTitle) { g_scholars[k].books.push_back(h); foundS = true; break; }
+                }
+                if (!foundS) { ScholarEntry se = { h.bookTitle, h.reference }; se.books.push_back(h); g_scholars.push_back(se); }
+            }
+            if (g_spellDict.size() < 2000) IndexWordsForSpellcheck(h.bookTitle);
+        }
+    }
+    fclose(f);
+}
+
+std::string ResolveHitFullText(const SearchHit& hit) {
+    if (!hit.fullText.empty()) return hit.fullText;
+    if (hit.fileLength <= 0 || hit.fileLength > 131072) return "";
+    FILE* f = NULL;
+    if (fopen_s(&f, "game:\\Data\\maktaba_data.bin", "rb") != 0 || !f) return "";
+    fseek(f, hit.fileOffset, SEEK_SET);
+    std::string out(hit.fileLength, '\0');
+    size_t rd = fread(&out[0], 1, hit.fileLength, f);
+    fclose(f);
+    out.resize(rd);
+    return out;
 }
 
 static void LoadExternalBooksFile(const char* path, int defaultCat) {
@@ -126,6 +177,7 @@ void InitMaktabaDB() {
     LoadExternalBooksFile("game:\\Books\\hadith.txt", CAT_HADITH); LoadExternalBooksFile("game:\\Books\\fiqh.txt", CAT_FIQH);
     LoadExternalBooksFile("game:\\Books\\sira.txt", CAT_SIRA); LoadExternalBooksFile("game:\\Books\\sciences.txt", CAT_SCIENCES);
     LoadExternalBooksFile("game:\\Wiki\\wiki_ar_fr.txt", CAT_WIKI);
+    LoadUniversalArchive("game:\\Data\\maktaba_index.idx");
 }
 std::vector<SearchHit> SearchMaktaba(const std::string& q, int cat, std::string& dym) {
     dym.clear(); std::vector<SearchHit> r; std::string nq = NormalizeArabic(q);
