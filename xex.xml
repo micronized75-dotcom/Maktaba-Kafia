@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xex>
+  <format>
+    <compressed/>
+  </format>
+  <mediatypes>
+    <all/>
+  </mediatypes>
+  <gameregion>
+    <all/>
+  </gameregion>
+  <titleid id="0x494E534A"/>
+</xex>

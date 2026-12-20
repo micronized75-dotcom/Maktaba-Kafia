@@ -1,0 +1,122 @@
+name: Build Xbox 360 XEX
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-xex:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Cache Xbox 360 SDK
+        id: cache-xdk
+        uses: actions/cache@v4
+        with:
+          path: C:\XDK_Ready
+          key: xdk-21256-3-ready-v3
+
+      - name: Preparation SDK
+        if: steps.cache-xdk.outputs.cache-hit != 'true'
+        env:
+          XDK_ZIP_URL: ${{ secrets.XDK_ZIP_URL }}
+        run: |
+          New-Item -ItemType Directory -Force -Path C:\XDK_Temp, C:\XDK_Raw, C:\XDK_Ready | Out-Null
+          choco install aria2 lessmsi -y --no-progress
+          aria2c -x 16 -s 16 -k 1M --max-tries=5 --retry-wait=3 -U "Mozilla/5.0" -d C:\ -o xdk.rip "$env:XDK_ZIP_URL"
+          7z x C:\xdk.rip -o"C:\XDK_Temp" -y
+
+          Get-ChildItem -Path C:\XDK_Temp -Recurse -File | ForEach-Object {
+            7z x $_.FullName -o"C:\XDK_Raw\Pass1_$($_.BaseName)" -y 2>&1 | Out-Null
+          }
+
+          $exe = Get-ChildItem -Path C:\XDK_Temp -Filter "*.exe" -Recurse | Select-Object -First 1
+          if ($exe) {
+            Write-Host "Scan rapide MSCF dans $($exe.Name)..."
+            $bytes = [System.IO.File]::ReadAllBytes($exe.FullName)
+            $cabIndex = 0
+            $pos = 0
+            while ($pos -lt ($bytes.Length - 8)) {
+              $idx = [System.Array]::IndexOf($bytes, [byte]0x4D, $pos)
+              if ($idx -lt 0 -or $idx -gt ($bytes.Length - 8)) { break }
+              if ($bytes[$idx+1] -eq 0x53 -and $bytes[$idx+2] -eq 0x43 -and $bytes[$idx+3] -eq 0x46 -and $bytes[$idx+4] -eq 0x00) {
+                $cabIndex++
+                Write-Host "CAB #$cabIndex trouve a l'offset $idx"
+                $cabFile = "C:\XDK_Temp\found_$cabIndex.cab"
+                $fs = [System.IO.File]::Create($cabFile)
+                $fs.Write($bytes, $idx, $bytes.Length - $idx)
+                $fs.Close()
+                7z x $cabFile -o"C:\XDK_Raw\Cab_$cabIndex" -y 2>&1 | Out-Null
+                Remove-Item $cabFile -Force
+              }
+              $pos = $idx + 1
+            }
+            $bytes = $null
+            [System.GC]::Collect()
+          }
+
+          $msiIndex = 0
+          Get-ChildItem -Path C:\XDK_Raw -Recurse -Filter "*.msi" | Where-Object { $_.Name -notmatch "Doc" } | ForEach-Object {
+            $msiIndex++
+            Write-Host "Extraction MSI $msiIndex : $($_.Name)"
+            lessmsi x $_.FullName "C:\XDK_Raw\MSI_$msiIndex\" | Out-Null
+          }
+
+          Get-ChildItem -Path C:\XDK_Raw -Recurse -Directory -Filter "XDK" | ForEach-Object {
+            Copy-Item "$($_.FullName)\*" "C:\XDK_Ready\" -Recurse -Force -ErrorAction SilentlyContinue
+          }
+          $excpt = Get-ChildItem -Path C:\XDK_Raw -Recurse -Filter "excpt.h" | Select-Object -First 1
+          if ($excpt) {
+            New-Item -ItemType Directory -Force -Path C:\XDK_Ready\include\crt | Out-Null
+            Copy-Item "$($excpt.DirectoryName)\*" "C:\XDK_Ready\include\crt\" -Recurse -Force -ErrorAction SilentlyContinue
+          }
+          $libcmt = Get-ChildItem -Path C:\XDK_Raw -Recurse -Filter "libcmt.lib" | Select-Object -First 1
+          if ($libcmt) {
+            New-Item -ItemType Directory -Force -Path C:\XDK_Ready\lib\crt | Out-Null
+            Copy-Item "$($libcmt.DirectoryName)\*" "C:\XDK_Ready\lib\crt\" -Recurse -Force -ErrorAction SilentlyContinue
+          }
+
+          if (-not (Test-Path "C:\XDK_Ready\include\xbox\xtl.h") -or -not (Test-Path "C:\XDK_Ready\bin\win32\cl.exe")) {
+            Write-Host "Contenu de C:\XDK_Ready :"
+            Get-ChildItem -Path C:\XDK_Ready -Recurse -Depth 2 | Select-Object FullName
+            Write-Error "SDK incomplet dans C:\XDK_Ready"
+            exit 1
+          }
+
+      - name: Compile C++ and Build XEX
+        run: |
+          $env:XEDK = "C:\XDK_Ready"
+          $env:PATH = "C:\XDK_Ready\bin\win32;$env:PATH"
+          New-Item -ItemType Directory -Force -Path build\obj | Out-Null
+
+          float4 main(float4 p : POSITION, inout float2 uv : TEXCOORD0) : POSITION { return p; }
+          "@ | Set-Content vs.hlsl
+          @"
+          sampler2D tex : register(s0);
+          float4 main(float2 uv : TEXCOORD0) : COLOR { return tex2D(tex, uv); }
+          "@ | Set-Content ps.hlsl
+          fxc.exe /nologo /T vs_3_0 /Fh src\vs_quad.h /Vn g_vsQuad vs.hlsl
+          fxc.exe /nologo /T ps_3_0 /Fh src\ps_quad.h /Vn g_psQuad ps.hlsl
+          python gen_font.py
+          pip install pillow -q
+          cl.exe /nologo /c /W3 /O2 /D "_XBOX" /D "NDEBUG" /I "C:\XDK_Ready\include\xbox" /I "C:\XDK_Ready\include" /I "C:\XDK_Ready\include\crt" /Fo"build\obj\\" src\*.cpp
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          link.exe /nologo /OUT:"build\default.exe" /MACHINE:PPCBE /SUBSYSTEM:XBOX /LIBPATH:"C:\XDK_Ready\lib\xbox" /LIBPATH:"C:\XDK_Ready\lib\crt" build\obj\*.obj xapilib.lib d3d9.lib xboxkrnl.lib xmcore.lib libcmt.lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          imagexex.exe /config:xex.xml /out:"build\default.xex" "build\default.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload XEX Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Al-Maktaba-Al-Kafia-XEX
+          path: |
+            build/default.xex
+            release_xex/bg0.bmp
+            release_xex/bg1.bmp
+            release_xex/bg2.bmp
