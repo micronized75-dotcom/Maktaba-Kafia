@@ -2,7 +2,7 @@ name: Build Xbox 360 XEX
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, maktaba-kafia ]
   workflow_dispatch:
 
 jobs:
@@ -100,8 +100,8 @@ jobs:
           "@ | Set-Content ps.hlsl
           fxc.exe /nologo /T vs_3_0 /Fh src\vs_quad.h /Vn g_vsQuad vs.hlsl
           fxc.exe /nologo /T ps_3_0 /Fh src\ps_quad.h /Vn g_psQuad ps.hlsl
-          python gen_font.py
           pip install pillow -q
+          python gen_font.py
           cl.exe /nologo /c /W3 /O2 /D "_XBOX" /D "NDEBUG" /I "C:\XDK_Ready\include\xbox" /I "C:\XDK_Ready\include" /I "C:\XDK_Ready\include\crt" /Fo"build\obj\\" src\*.cpp
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

@@ -90,6 +90,14 @@ static void LoadExternalBooksFile(const char* path, int defaultCat) {
         if (p1 != std::string::npos && p2 != std::string::npos) {
             SearchHit h; h.category = defaultCat; h.bookTitle = s.substr(0, p1); h.reference = s.substr(p1 + 1, p2 - p1 - 1);
             h.imageFile = (p3 != std::string::npos) ? s.substr(p2 + 1, p3 - p2 - 1) : "";
+            h.fullText = (p3 != std::string::npos) ? s.substr(p3 + 1) : s.substr(p2 + 1);
+            h.snippet = h.fullText.substr(0, 140);
+            g_corpus.push_back(h);
+            IndexWordsForSpellcheck(h.bookTitle + " " + h.fullText);
+        }
+    }
+    fclose(f);
+}
 
 void InitMaktabaDB() {
     g_corpus.clear(); g_scholars.clear(); g_tafsirs.clear(); g_spellDict.clear();
