@@ -91,13 +91,8 @@ jobs:
           $env:XEDK = "C:\XDK_Ready"
           $env:PATH = "C:\XDK_Ready\bin\win32;$env:PATH"
           New-Item -ItemType Directory -Force -Path build\obj | Out-Null
-
-          float4 main(float4 p : POSITION, inout float2 uv : TEXCOORD0) : POSITION { return p; }
-          "@ | Set-Content vs.hlsl
-          @"
-          sampler2D tex : register(s0);
-          float4 main(float2 uv : TEXCOORD0) : COLOR { return tex2D(tex, uv); }
-          "@ | Set-Content ps.hlsl
+          Set-Content -Path vs.hlsl -Value "float4 main(float4 p : POSITION, inout float2 uv : TEXCOORD0) : POSITION { return p; }"
+          Set-Content -Path ps.hlsl -Value "sampler2D tex : register(s0); float4 main(float2 uv : TEXCOORD0) : COLOR { return tex2D(tex, uv); }"
           fxc.exe /nologo /T vs_3_0 /Fh src\vs_quad.h /Vn g_vsQuad vs.hlsl
           fxc.exe /nologo /T ps_3_0 /Fh src\ps_quad.h /Vn g_psQuad ps.hlsl
           pip install pillow -q
