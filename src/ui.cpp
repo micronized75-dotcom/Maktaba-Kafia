@@ -192,7 +192,7 @@ void HandleUIInput(WORD buttons, WORD pressed, int* outRequestXboxKbd) {
         if (!g_searchResults.empty()) {
             if (pressed & XINPUT_GAMEPAD_DPAD_DOWN) g_searchCursor = (g_searchCursor + 1) % (int)g_searchResults.size();
             if (pressed & XINPUT_GAMEPAD_DPAD_UP)   g_searchCursor = (g_searchCursor + (int)g_searchResults.size() - 1) % (int)g_searchResults.size();
-            if (pressed & XINPUT_GAMEPAD_A) { g_currentBookHit = g_searchResults[g_searchCursor]; g_readingFull = !g_readingFull; }
+            if (pressed & XINPUT_GAMEPAD_A) { g_currentBookHit = g_searchResults[g_searchCursor]; g_currentBookHit.fullText = ResolveHitFullText(g_currentBookHit); g_readingFull = true; }
             if ((pressed & XINPUT_GAMEPAD_B) && g_readingFull) g_readingFull = false;
         }
         return;
@@ -206,7 +206,7 @@ void HandleUIInput(WORD buttons, WORD pressed, int* outRequestXboxKbd) {
         } else if (g_scienceLevel == 1 && !g_listItems.empty()) {
             if (pressed & XINPUT_GAMEPAD_DPAD_DOWN) g_listCursor = (g_listCursor + 1) % (int)g_listItems.size();
             if (pressed & XINPUT_GAMEPAD_DPAD_UP)   g_listCursor = (g_listCursor + (int)g_listItems.size() - 1) % (int)g_listItems.size();
-            if (pressed & XINPUT_GAMEPAD_A) { g_currentBookHit = g_listItems[g_listCursor]; g_scienceLevel = 2; g_readingFull = true; }
+            if (pressed & XINPUT_GAMEPAD_A) { g_currentBookHit = g_listItems[g_listCursor]; if (g_currentBookHit.fullText.empty()) g_currentBookHit.fullText = ResolveHitFullText(g_currentBookHit); g_scienceLevel = 2; g_readingFull = true; }
             if (pressed & XINPUT_GAMEPAD_B) g_scienceLevel = 0;
         } else if (g_scienceLevel == 2 && (pressed & XINPUT_GAMEPAD_B)) { g_scienceLevel = 1; g_readingFull = false; }
         return;
@@ -216,7 +216,7 @@ void HandleUIInput(WORD buttons, WORD pressed, int* outRequestXboxKbd) {
         if (!g_listItems.empty()) {
             if (pressed & XINPUT_GAMEPAD_DPAD_DOWN) g_listCursor = (g_listCursor + 1) % (int)g_listItems.size();
             if (pressed & XINPUT_GAMEPAD_DPAD_UP)   g_listCursor = (g_listCursor + (int)g_listItems.size() - 1) % (int)g_listItems.size();
-            if (pressed & XINPUT_GAMEPAD_A) { g_currentBookHit = g_listItems[g_listCursor]; g_readingFull = !g_readingFull; }
+            if (pressed & XINPUT_GAMEPAD_A) { if (!g_readingFull) { g_currentBookHit = g_listItems[g_listCursor]; if (g_currentBookHit.fullText.empty()) g_currentBookHit.fullText = ResolveHitFullText(g_currentBookHit); g_readingFull = true; } else g_readingFull = false; }
             if ((pressed & XINPUT_GAMEPAD_B) && g_readingFull) g_readingFull = false;
         }
         return;

@@ -139,7 +139,7 @@ static void LoadExternalBooksFile(const char* path, int defaultCat) {
         std::string s(line);
         size_t p1 = s.find('|'), p2 = (p1 != std::string::npos) ? s.find('|', p1 + 1) : std::string::npos, p3 = (p2 != std::string::npos) ? s.find('|', p2 + 1) : std::string::npos;
         if (p1 != std::string::npos && p2 != std::string::npos) {
-            SearchHit h; h.category = defaultCat; h.bookTitle = s.substr(0, p1); h.reference = s.substr(p1 + 1, p2 - p1 - 1);
+            SearchHit h; h.fileOffset = 0; h.fileLength = 0; h.category = defaultCat; h.bookTitle = s.substr(0, p1); h.reference = s.substr(p1 + 1, p2 - p1 - 1);
             h.imageFile = (p3 != std::string::npos) ? s.substr(p2 + 1, p3 - p2 - 1) : "";
             h.fullText = (p3 != std::string::npos) ? s.substr(p3 + 1) : s.substr(p2 + 1);
             h.snippet = h.fullText.substr(0, 140);
@@ -180,11 +180,52 @@ void InitMaktabaDB() {
     LoadUniversalArchive("game:\\Data\\maktaba_index.idx");
 }
 std::vector<SearchHit> SearchMaktaba(const std::string& q, int cat, std::string& dym) {
-    dym.clear(); std::vector<SearchHit> r; std::string nq = NormalizeArabic(q);
+    dym.clear();
+    std::vector<SearchHit> r;
+    std::string nq = NormalizeArabic(q);
+
+    FILE* dataFile = NULL;
+    bool triedOpen = false;
+
     for (size_t i = 0; i < g_corpus.size(); ++i) {
-        if (cat != CAT_ALL && g_corpus[i].category != cat) continue;
-        if (nq.empty() || NormalizeArabic(g_corpus[i].bookTitle + " " + g_corpus[i].reference + " " + g_corpus[i].fullText).find(nq) != std::string::npos) r.push_back(g_corpus[i]);
+        const SearchHit& hit = g_corpus[i];
+
+        if (cat != CAT_ALL && hit.category != cat) continue;
+
+        if (nq.empty()) {
+            r.push_back(hit);
+            continue;
+        }
+
+        std::string metadata = hit.bookTitle + " " + hit.reference + " " + hit.fullText;
+        bool found = NormalizeArabic(metadata).find(nq) != std::string::npos;
+
+        if (!found && hit.fullText.empty() &&
+            hit.fileOffset >= 0 && hit.fileLength > 0 &&
+            hit.fileLength <= 131072) {
+
+            if (!triedOpen) {
+                triedOpen = true;
+                fopen_s(&dataFile, "game:\\Data\\maktaba_data.bin", "rb");
+            }
+
+            if (dataFile && fseek(dataFile, hit.fileOffset, SEEK_SET) == 0) {
+                std::string body(hit.fileLength, '\0');
+                size_t bytesRead = fread(&body[0], 1, body.size(), dataFile);
+                body.resize(bytesRead);
+
+                if (!body.empty() &&
+                    NormalizeArabic(body).find(nq) != std::string::npos) {
+                    found = true;
+                }
+            }
+        }
+
+        if (found) r.push_back(hit);
     }
+
+    if (dataFile) fclose(dataFile);
+
     if (r.empty() && !q.empty()) dym = SuggestSpelling(q);
     return r;
 }

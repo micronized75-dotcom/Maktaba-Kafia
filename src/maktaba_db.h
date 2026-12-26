@@ -11,6 +11,8 @@ enum BookCategory {
 struct SearchHit {
     int category;
     std::string bookTitle, reference, snippet, fullText, imageFile;
+    long fileOffset;
+    int fileLength;
 };
 
 struct ScholarEntry {
@@ -21,6 +23,7 @@ struct ScholarEntry {
 struct TafsirSource { std::string id, arabicName; };
 
 void InitMaktabaDB();
+std::string ResolveHitFullText(const SearchHit& hit);
 std::vector<SearchHit> SearchMaktaba(const std::string& queryUtf8, int categoryFilter, std::string& outDidYouMean);
 std::vector<TafsirSource> GetAvailableTafsirs();
 std::string GetAyahArabicText(int surah, int ayah);
